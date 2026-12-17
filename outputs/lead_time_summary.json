@@ -1,0 +1,7 @@
+{
+  "failed_drives": 3853,
+  "share_with_no_warning_60d": 0.2216454710615105,
+  "share_with_warning_60d": 0.7783545289384894,
+  "median_lead_days_when_warned": 42.0,
+  "share_warned_7plus_days_ahead": 0.6698676356086166
+}

@@ -1,0 +1,90 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Drive Failure Early Warning</title>
+<meta name="claude:search" content="A dashboard for a hard drive failure early warning model built on Backblaze Drive Stats from US data centers. It compares decision tree, CHAID, neural network and XGBoost models at the same weekly alert volume, shows warning-signal sequences and association rules before failure, and tracks a weekly replacement queue. Also called a predictive maintenance or drive health dashboard.">
+<script>/*__CHARTJS__*/</script>
+<style>
+  :root { --ink:#111; --muted:#666; --line:#e6e6e6; --bg:#f7f8fa; --card:#fff; --acc:#0b7a75; --warn:#d9480f; }
+  * { box-sizing:border-box; min-width:0; }
+  body { margin:0; font:14px/1.45 -apple-system, BlinkMacSystemFont, "Segoe UI", Helvetica, Arial, sans-serif; color:var(--ink); background:var(--bg); }
+  header { padding:26px 32px 18px; background:var(--card); border-bottom:1px solid var(--line); }
+  h1 { margin:0; font-size:24px; } header p { margin:6px 0 0; color:var(--muted); }
+  .wrap { max-width:1240px; margin:0 auto; padding:22px 32px 44px; }
+  .kpis { display:grid; grid-template-columns:repeat(4,minmax(0,1fr)); gap:14px; }
+  .kpi, .card { background:var(--card); border:1px solid var(--line); border-radius:10px; padding:16px 18px; }
+  .kpi .v { font-size:28px; font-weight:700; } .kpi .l { color:var(--muted); font-size:12.5px; margin-top:4px; }
+  .grid { display:grid; grid-template-columns:minmax(0,1fr) minmax(0,1fr); gap:14px; margin-top:14px; }
+  .full { grid-column:1/-1; } .card h2 { margin:0 0 4px; font-size:15px; } .sub { color:var(--muted); font-size:12.5px; margin-bottom:10px; }
+  table { width:100%; border-collapse:collapse; font-size:13px; } th, td { padding:6px 8px; border-bottom:1px solid var(--line); text-align:right; }
+  th:first-child, td:first-child { text-align:left; } th { color:var(--muted); font-size:12px; }
+  canvas { max-height:300px; } .notes { color:var(--muted); font-size:12.5px; margin-top:20px; line-height:1.6; }
+  @media (max-width:900px) { .kpis { grid-template-columns:repeat(2,minmax(0,1fr)); } .grid { grid-template-columns:minmax(0,1fr); } }
+</style>
+</head>
+<body>
+<header><h1>Drive failure early warning</h1><p id="sub"></p></header>
+<div class="wrap">
+  <div class="kpis">
+    <div class="kpi"><div class="v" id="k1"></div><div class="l" id="k1l"></div></div>
+    <div class="kpi"><div class="v" id="k2"></div><div class="l" id="k2l"></div></div>
+    <div class="kpi"><div class="v" id="k3"></div><div class="l" id="k3l"></div></div>
+    <div class="kpi"><div class="v" id="k4"></div><div class="l" id="k4l"></div></div>
+  </div>
+  <div class="grid">
+    <div class="card"><h2>Failing drives caught at the same alert volume</h2><div class="sub">Share of drives that failed in the test window that were flagged in the 30 days before failing, top 0.1% of the fleet flagged each Monday.</div><canvas id="cmp"></canvas></div>
+    <div class="card"><h2>More alerts, more catches</h2><div class="sub">Drive catch rate as the weekly alert budget grows (0.05%, 0.1%, 0.25% of the fleet).</div><canvas id="budget"></canvas></div>
+    <div class="card"><h2>What the model watches</h2><div class="sub">XGBoost feature importance (gain). Pending sectors and uncorrectable errors rising lead.</div><canvas id="imp"></canvas></div>
+    <div class="card"><h2>Weekly replacement queue</h2><div class="sub">Drives queued for replacement each Monday (fleet-scaled) and share that went on to fail within 30 days.</div><canvas id="wk"></canvas></div>
+    <div class="card full"><h2>Warning sequences before failure</h2><div class="sub">Most common orders of the first rises in error counters among failed drives. Fail rate is the share of all drives (fleet-weighted) showing the pattern that failed in 2025.</div><table id="seq"></table></div>
+    <div class="card full"><h2>Association rules for failure</h2><div class="sub">Drive-level signals in 2025. Support is the share of the fleet with the signals, confidence is the share of those drives that failed. Descriptive, not a forecast.</div><table id="rules"></table></div>
+  </div>
+  <div class="notes" id="notes"></div>
+</div>
+<script>
+{
+const D = /*__DATA__*/null, S = D.stats;
+const pct = (v, d=1) => (v*100).toFixed(d) + '%';
+document.getElementById('sub').textContent = `Backblaze Drive Stats, US data centers, 2025. Held-out test: ${S.test_window}, ${S.failing_drives_test} drives failed in the sample.`;
+document.getElementById('k1').textContent = pct(S.xgb_catch_rate, 0);
+document.getElementById('k1l').textContent = `of failing drives flagged before failure, at about ${Math.round(S.alerts_per_week)} alerts a week (0.1% of the fleet)`;
+document.getElementById('k2').textContent = S.xgb_vs_rule.toFixed(1) + 'x';
+document.getElementById('k2l').textContent = `more failures caught than ranking by bad-sector count (${pct(S.rule_catch_rate,1)})`;
+document.getElementById('k3').textContent = Math.round(S.xgb_median_lead_days) + ' days';
+document.getElementById('k3l').textContent = `median warning before failure. Alerts are right ${pct(S.xgb_precision,0)} of the time, ${Math.round(S.precision_lift)}x the base rate`;
+document.getElementById('k4').textContent = pct(S.lead_share_with_no_warning_60d, 0);
+document.getElementById('k4l').textContent = 'of failures gave no SMART warning in the prior 60 days, a ceiling for any SMART-only model';
+
+const models = [...new Set(D.comp.map(r => r.model))];
+const col = m => m.startsWith('XGB') ? '#0b7a75' : m.startsWith('Rule') ? '#adb5bd' : m.startsWith('Neural') ? '#7048e8' : m.startsWith('CHAID') ? '#f59f00' : '#1c7ed6';
+const at = (m, b) => D.comp.find(r => r.model === m && Math.abs(r.budget_share - b) < 1e-9);
+new Chart(document.getElementById('cmp'), { type:'bar',
+  data:{ labels: models, datasets:[{ data: models.map(m => at(m, .001).drive_catch_rate*100), backgroundColor: models.map(col), borderRadius:4 }]},
+  options:{ indexAxis:'y', plugins:{ legend:{display:false}, tooltip:{ callbacks:{ label: c => { const r = at(models[c.dataIndex], .001); return [`${r.drives_caught} of ${r.failing_drives} caught`, `precision ${pct(r.precision)}`, `median lead ${r.median_lead_days} days`]; }}}},
+    scales:{ x:{ title:{display:true, text:'Failing drives caught (%)'} } } } });
+new Chart(document.getElementById('budget'), { type:'line',
+  data:{ labels:['0.05%','0.1%','0.25%'], datasets: models.map(m => ({ label:m, data:[.0005,.001,.0025].map(b => at(m,b).drive_catch_rate*100), borderColor:col(m), backgroundColor:col(m), tension:.2 })) },
+  options:{ plugins:{ legend:{ labels:{ boxWidth:10, font:{size:11} } } }, scales:{ y:{ title:{display:true, text:'Caught (%)'} }, x:{ title:{display:true, text:'Share of fleet flagged per week'} } } } });
+const names = {s197:'pending sectors', s187:'uncorrectable errors', s188:'command timeouts', s5:'reallocated sectors', s198:'offline uncorrectable', s199:'CRC errors', s194:'temperature'};
+const lab = f => { const [b, s] = [f.split('_')[0], f.split('_')[1]]; return (names[b] || f) + (s === 'up30' ? ': days rising (30d)' : s === 'd7' ? ': 7-day change' : s === 'd30' ? ': 30-day change' : ''); };
+new Chart(document.getElementById('imp'), { type:'bar',
+  data:{ labels: D.imp.map(r => lab(r.f)), datasets:[{ data: D.imp.map(r => r.g), backgroundColor:'#0b7a75', borderRadius:4 }]},
+  options:{ indexAxis:'y', plugins:{ legend:{display:false} }, scales:{ x:{ title:{display:true, text:'Gain'} } } } });
+new Chart(document.getElementById('wk'), { type:'bar',
+  data:{ labels: D.weekly.map(r => r.week_of.slice(5)), datasets:[
+    { type:'bar', label:'Queued drives (fleet)', data: D.weekly.map(r => r.queue_drives_fleet), backgroundColor:'#c3e6e4', yAxisID:'y' },
+    { type:'line', label:'Precision (%)', data: D.weekly.map(r => r.precision*100), borderColor:'#d9480f', backgroundColor:'#d9480f', yAxisID:'y1' }]},
+  options:{ scales:{ y:{ title:{display:true, text:'Drives queued'} }, y1:{ position:'right', title:{display:true, text:'Precision (%)'}, grid:{drawOnChartArea:false} } } } });
+const tbl = (id, head, rows) => document.getElementById(id).innerHTML = '<thead><tr>' + head.map(h => `<th>${h}</th>`).join('') + '</tr></thead><tbody>' + rows.join('') + '</tbody>';
+const esc = s => String(s).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+tbl('seq', ['Sequence of first warnings','Failed drives','Fleet drives with pattern','Fail rate','Lift vs fleet'],
+  D.seq.map(r => `<tr><td>${esc(r.sequence.replaceAll('>', '→'))}</td><td>${r.failed_drives}</td><td>${Math.round(r.fleet_drives_with_pattern).toLocaleString()}</td><td>${pct(r.fail_rate_given_pattern)}</td><td>${r.lift_vs_fleet.toFixed(0)}x</td></tr>`));
+tbl('rules', ['Signals','Support (fleet)','Confidence (failed)','Lift','Failed drives covered'],
+  D.rules.map(r => `<tr><td>${esc(r.antecedent)}</td><td>${pct(r.support_fleet,2)}</td><td>${pct(r.confidence_fail)}</td><td>${r.lift.toFixed(0)}x</td><td>${r.failed_drives_covered}</td></tr>`));
+document.getElementById('notes').innerHTML = `<b>Method.</b> Every drive that failed in 2025 plus a 1-in-50 hash sample of healthy drives, US data centers only, weighted back to fleet scale. Weekly Monday snapshots, label = fails in the next 1 to 30 days. Trained Feb to Jul, tested Oct to Nov with no overlap in label windows.<br><b>Limits.</b> SMART counters differ by manufacturer, and ${pct(S.lead_share_with_no_warning_60d,0)} of failures give no counter warning at all. Association rules count signals at any point in the year, so they describe failing drives rather than forecast them. Source: Backblaze Drive Stats (MIT License).`;
+}
+</script>
+</body>
+</html>

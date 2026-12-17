@@ -1,0 +1,19 @@
+{
+  "test_window": "Oct 6 to Nov 24, 2025 (weekly Monday scoring)",
+  "failing_drives_test": 738,
+  "alerts_per_week": 294.25,
+  "xgb_catch_rate": 0.3346883468834688,
+  "xgb_caught": 247,
+  "xgb_precision": 0.1945624468988954,
+  "base_rate": 0.0009225575855491571,
+  "precision_lift": 210.8946367646862,
+  "xgb_median_lead_days": 15.0,
+  "rule_catch_rate": 0.065040650406504,
+  "rule_caught": 48,
+  "xgb_vs_rule": 5.145833333333333,
+  "lead_failed_drives": 3853,
+  "lead_share_with_no_warning_60d": 0.2216454710615105,
+  "lead_share_with_warning_60d": 0.7783545289384894,
+  "lead_median_lead_days_when_warned": 42.0,
+  "lead_share_warned_7plus_days_ahead": 0.6698676356086166
+}

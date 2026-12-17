@@ -1,0 +1,5 @@
+data/drives.duckdb
+data/sequences.parquet
+data/interim/drive_days_sample.csv.gz
+__pycache__/
+.pytest_cache/
